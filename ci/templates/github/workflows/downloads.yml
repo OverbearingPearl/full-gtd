@@ -1,0 +1,57 @@
+name: Downloads
+
+# The one mail in this suite that is a number rather than an event: how many
+# times MELPA has served the package.  It is weekly, not daily, because the
+# count moves slowly enough that a daily mail would be the same sentence with
+# a new timestamp -- and because the only state that would let this send on
+# change is a tagged record, which is a worse trade than a predictable cron.
+#
+# A package with no recipe yet is silence: `melpa-status` answers that with
+# one 404 and this job ends with a green summary saying so.  The announcement
+# of being published at all belongs to `melpa.yml`, once, and is not repeated
+# here.
+#
+# Secrets, all optional -- absent ones mean no mail, never a failed run:
+#   SMTP_HOST  SMTP_PORT  SMTP_USER  SMTP_PASS  NOTIFY_EMAIL
+on:
+  schedule:
+    # Mondays, 04:40 UTC: after perf (04:00) and the MELPA probe (04:20), so
+    # a red perf gate is already in the inbox before the count arrives.
+    - cron: '40 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/melpa-downloads
+        with:
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.NOTIFY_EMAIL }}
+
+      # Same rule as every other stage: "could not ask" and "not published"
+      # must not look alike.  The probe failing is the only failure here, and
+      # it is a real one; an unconfigured mail server never reaches this step,
+      # because nothing above it fails for that reason.
+      - if: failure()
+        uses: ./.github/actions/notify-failure
+        with:
+          stage: downloads
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.NOTIFY_EMAIL }}
