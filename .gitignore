@@ -18,3 +18,8 @@ dist/
 
 # Package cache
 .cache/
+
+# Build output: the lint, test and coverage jobs write their logs here, and
+# text-hygiene reads every untracked file git does not ignore, the lint log
+# included.  The ci template ignores this directory for the same reason.
+build/
