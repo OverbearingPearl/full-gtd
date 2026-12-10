@@ -1,161 +1,47 @@
-name: MELPA Build Test
+name: Release
 
 on:
   push:
-    branches:
-      - '**'
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      commit:
-        description: 'Commit SHA (or branch/tag) to test'
-        required: false
-        default: ''
-        type: string
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+
+      # A tag that does not lint is not released.
+      - uses: ./.github/actions/lint
+
+      - name: tag matches the Version header
+        run: ci/check-version-tag.sh
+
+      - name: build artifacts
+        run: make dist
+
+      - name: publish
+        uses: softprops/action-gh-release@v2
         with:
-          ref: ${{ github.event.inputs.commit || github.ref }}
-
-      - name: Resolve package name
-        id: pkg
-        run: echo "package_name=${GITHUB_REPOSITORY##*/}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v4
-        with:
-          python-version: '3.10'
-
-      - name: Install
-        run: |
-          sudo apt-get update && sudo apt-get install -y emacs
-          git clone -b develop https://github.com/riscy/melpazoid.git ~/melpazoid
-          python -m pip install --upgrade pip
-          pip install mypy
-
-      - name: Initialize build log
-        run: echo "=== Starting MELPA Build Test ===" > build-logs.txt
-
-      - name: Run melpazoid
-        id: melpazoid_run
-        env:
-          LOCAL_REPO: ${{ github.workspace }}
-          RECIPE: (${{ steps.pkg.outputs.package_name }} :fetcher github :repo "${{ github.repository }}")
-          WARN_IS_ERROR: true
-          EXIST_OK: true
-        run: |
-          set -o pipefail
-          echo "=== Running melpazoid ===" >> build-logs.txt
-          make -C ~/melpazoid 2>&1 | sed -r "s/\x1B\[[0-9;]*[mGK]//g" | tee -a build-logs.txt
-
-          # Treat any melpazoid suggestions as a build failure.
-          # The section header "with [melpazoid]" only appears when
-          # melpazoid has at least one issue to report.
-          if grep -nE 'with \[melpazoid\]' build-logs.txt; then
-            echo "::error::Melpazoid suggestions detected; failing the build."
-            exit 1
-          fi
-
-      - name: Build release package
-        id: build_release
-        if: success() && github.event_name == 'push' && github.ref_type == 'tag'
-        run: |
-          {
-            PACKAGE_NAME="${{ steps.pkg.outputs.package_name }}"
-            echo "=== Building release package ==="
-            mkdir -p "dist/$PACKAGE_NAME"
-            cp "$PACKAGE_NAME.el" "dist/$PACKAGE_NAME/"
-            for f in README.md LICENSE; do
-              [ -f "$f" ] && cp "$f" "dist/$PACKAGE_NAME/"
-            done
-            [ -d lisp ] && cp -r lisp "dist/$PACKAGE_NAME/"
-            cd dist
-            zip -r "../${PACKAGE_NAME}-${{ github.ref_name }}.zip" "$PACKAGE_NAME/"
-          } 2>&1 | tee -a build-logs.txt
-
-      - name: Create GitHub Release
-        if: success() && github.event_name == 'push' && github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v1
-        with:
-          files: ${{ steps.pkg.outputs.package_name }}-*.zip
+          files: dist/*
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Send failure notification
-        if: failure() && github.event_name != 'pull_request'
-        uses: dawidd6/action-send-mail@v3
+      - if: failure()
+        uses: ./.github/actions/notify-failure
         with:
-          server_address: ${{ secrets.SMTP_HOST }}
-          server_port: ${{ secrets.SMTP_PORT }}
-          secure: true
-          username: ${{ secrets.SMTP_USER }}
-          password: ${{ secrets.SMTP_PASS }}
-          subject: "${{ steps.pkg.outputs.package_name }} ${{ github.ref_name }} - Build Failed"
-          html_body: |
-            <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;">
-              <div style="background-color:#d32f2f;color:#ffffff;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-                <h1 style="margin:0;font-size:24px;">❌ Build Failed</h1>
-                <p style="margin:8px 0 0 0;opacity:0.9;font-size:14px;">${{ steps.pkg.outputs.package_name }} ${{ github.ref_name }}</p>
-              </div>
-
-              <div style="background-color:#ffffff;padding:24px;border:1px solid #e0e0e0;border-top:none;border-radius:0 0 8px 8px;">
-                <p style="color:#333;font-size:15px;line-height:1.6;">
-                  The CI workflow failed during <strong>MELPA compliance checks</strong> or <strong>release packaging</strong>.
-                  Click the button below to view the full run logs and identify the exact failure.
-                </p>
-
-                <div style="text-align:center;margin:24px 0;">
-                  <a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-                     style="display:inline-block;background-color:#1976d2;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:600;font-size:14px;">
-                    View Workflow Logs →
-                  </a>
-                </div>
-
-                <table style="width:100%;border-collapse:collapse;font-size:14px;color:#555;">
-                  <tr style="border-bottom:1px solid #f0f0f0;">
-                    <td style="padding:10px 0;font-weight:600;width:100px;">Repository</td>
-                    <td style="padding:10px 0;">
-                      <a href="${{ github.server_url }}/${{ github.repository }}" style="color:#1976d2;text-decoration:none;">${{ github.repository }}</a>
-                    </td>
-                  </tr>
-                  <tr style="border-bottom:1px solid #f0f0f0;">
-                    <td style="padding:10px 0;font-weight:600;">Branch/Tag</td>
-                    <td style="padding:10px 0;">
-                      <a href="${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}" style="color:#1976d2;text-decoration:none;">${{ github.ref_name }}</a>
-                    </td>
-                  </tr>
-                  <tr style="border-bottom:1px solid #f0f0f0;">
-                    <td style="padding:10px 0;font-weight:600;">Commit</td>
-                    <td style="padding:10px 0;font-family:monospace;font-size:13px;">
-                      <a href="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}" style="color:#1976d2;text-decoration:none;">${{ github.sha }}</a>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding:10px 0;font-weight:600;">Releases</td>
-                    <td style="padding:10px 0;">
-                      <a href="${{ github.server_url }}/${{ github.repository }}/releases" style="color:#1976d2;text-decoration:none;">View All Releases</a>
-                    </td>
-                  </tr>
-                </table>
-
-                <div style="margin-top:24px;padding:12px;background-color:#fff3e0;border-left:4px solid #ff9800;border-radius:4px;font-size:13px;color:#e65100;">
-                  <strong>Tip:</strong> The file <code>build-logs.txt</code> is attached to this email for offline review.
-                </div>
-              </div>
-
-              <div style="text-align:center;padding:16px;color:#999;font-size:12px;">
-                GitHub Actions · ${{ github.workflow }} · Run #${{ github.run_number }}
-              </div>
-            </div>
+          stage: release
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
           to: ${{ secrets.NOTIFY_EMAIL }}
-          from: ${{ secrets.SMTP_USER }}
-          attachments: build-logs.txt
