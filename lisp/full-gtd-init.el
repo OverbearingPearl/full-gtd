@@ -8,7 +8,9 @@
 
 ;;; Commentary:
 
-;; This file provides initialization functions for full-gtd.
+;; This file provides initialization functions for full-gtd: it creates the
+;; five files a person works in and is safe to run again, leaving what is
+;; already there untouched.
 
 ;;; Code:
 

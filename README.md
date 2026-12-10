@@ -133,7 +133,7 @@ By default, data is stored in `~/.full-gtd/`. You can customize this with `full-
 ## Core Features
 
 ### 1. Capture & Inbox Processing
-One‑key capture (`full-gtd-capture`) with automatic timestamp and unique ID. 
+One‑key capture (`full-gtd-capture`) with automatic timestamp and unique ID.
 Inbox processing (`full-gtd-process-inbox`) presents a **staging table** with visual highlighting, using **single‑key destination selection** (`a`ction/`r`ef/`s`omeday/`t`rash/e`x`ecute/`c`larify) with an **optional clarify step** (rename + notes) and **hybrid date input** (`t`/`T`/`w`/`h` shortcuts or free‑form). Contexts complete from existing values with **inheritance across the session**.
 
 ### 2. Natural Planning Model
