@@ -17,7 +17,7 @@ inputs:
 
 outputs:
   package:
-    description: Package name, from ci/config-export.sh.
+    description: Package name, the base name of the main file at the repository root.
     value: ${{ steps.probe.outputs.package }}
   exists:
     description: "'true' once the recipe is in melpa/melpa, otherwise 'false'."
@@ -44,8 +44,10 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup-emacs
-
+    # No Emacs here on purpose: every step below is curl, jq and sh, and the
+    # package that ships Emacs is not in every runner image's apt sources.
+    # Needing it only to learn one name took the whole workflow down.
+    #
     # The recipe file is the earliest public signal that MELPA accepted the
     # package: the pull request is merged, and the next build publishes it.
     # melpa.org is later and noisier -- the archive lags, and a package with
@@ -60,7 +62,22 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        package=$(ci/config-export.sh package)
+
+        # The package name is the main file's base name, which is the answer
+        # `ci/config-export.sh package' gives too -- except that script opens
+        # Emacs to reach it, and this action deliberately has none.  The rule
+        # is applied here instead: exactly one .el at the repository root is
+        # the layout, so none or several is a broken tree, reported rather
+        # than guessed around.  Keep the two in step if the rule ever moves.
+        mains=()
+        for f in ./*.el; do
+          if [ -f "$f" ]; then mains+=("${f##*/}"); fi
+        done
+        if [ "${#mains[@]}" -ne 1 ]; then
+          echo "::error::expected one .el at the repository root, found ${#mains[@]}"
+          exit 1
+        fi
+        package="${mains[0]%.el}"
 
         # The URL of MELPA's recipe is written down once, here.  curl needs
         # the raw host and a human clicking a link in a mail needs the blob
