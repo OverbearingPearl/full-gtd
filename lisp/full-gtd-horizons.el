@@ -400,7 +400,13 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
       (with-current-buffer (get-buffer-create buffer-name)
         (setq buffer-read-only nil)
         (erase-buffer)
-        (org-mode)
+        ;; `org-mode' re-runs `org-mode-hook', remakes the buffer-local
+        ;; keymap and rebuilds the fold-core specs for the buffer.  The
+        ;; major mode survives `erase-buffer', so only the first refresh
+        ;; needs to install it: calling it once per refresh is a mode
+        ;; reset per keystroke and re-registers state keyed by buffer.
+        (unless (derived-mode-p 'org-mode)
+          (org-mode))
         (setq-local header-line-format
                     "Horizon View | n/p/j/k=rows | f/b/h/l=columns | TAB=fold actions | 3=L3, 4=L4, 5=L5, 6=L6 | A=archive | RET=project actions | g=refresh | q=quit")
 
@@ -413,9 +419,8 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
         ;; Critical: No horizon
         (let ((heading-marker (copy-marker (point))))
+          (push (cons heading-marker (null critical)) empty-heading-markers)
           (insert "** Critical: Projects Without Any Horizon\n")
-          (unless critical
-            (push heading-marker empty-heading-markers))
           (if (null critical)
               (insert "  (No entries)\n")
             (full-gtd-horizons--insert-project-map-list critical grouped-actions))
@@ -423,9 +428,8 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
         ;; Partial: L3 only
         (let ((heading-marker (copy-marker (point))))
+          (push (cons heading-marker (null partial)) empty-heading-markers)
           (insert "** Partial: Projects Missing Higher Horizons\n")
-          (unless partial
-            (push heading-marker empty-heading-markers))
           (if (null partial)
               (insert "  (No entries)\n")
             (full-gtd-horizons--insert-project-map-list partial grouped-actions))
@@ -433,9 +437,8 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
         ;; Aligned: Complete
         (let ((heading-marker (copy-marker (point))))
+          (push (cons heading-marker (null aligned)) empty-heading-markers)
           (insert "** Aligned Projects\n")
-          (unless aligned
-            (push heading-marker empty-heading-markers))
           (if (null aligned)
               (insert "  (No entries)\n")
             (full-gtd-horizons--insert-project-map-list aligned grouped-actions))
@@ -443,9 +446,8 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
         ;; Multi-horizon
         (let ((heading-marker (copy-marker (point))))
+          (push (cons heading-marker (null multi)) empty-heading-markers)
           (insert "** Multi-Horizon Projects\n")
-          (unless multi
-            (push heading-marker empty-heading-markers))
           (if (null multi)
               (insert "  (No entries)\n")
             (full-gtd-horizons--insert-project-map-list multi grouped-actions))
@@ -453,9 +455,8 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
         ;; No-project actions
         (let ((heading-marker (copy-marker (point))))
+          (push (cons heading-marker (null no-project)) empty-heading-markers)
           (insert "** No-Project Actions (L3 Area Only)\n")
-          (unless no-project
-            (push heading-marker empty-heading-markers))
           (full-gtd-table-insert-header
            '("Headline" "Status" "Context" ("L3 Area" . 20)))
           (if (null no-project)
@@ -467,10 +468,18 @@ ACTION is an entry from `full-gtd-core-filter-entries'."
 
           (full-gtd-table-shrink-buffer)
           ;; Fold empty sections so their headings collapse automatically.
-          (dolist (marker empty-heading-markers)
-            (when (marker-position marker)
-              (goto-char marker)
-              (outline-hide-subtree)
+          ;; Every marker handed out above is detached here, section empty or
+          ;; not.  A detached marker is not free of charge, but an attached one
+          ;; costs a buffer chain walk per edit, and this buffer is rewritten
+          ;; wholesale on every refresh.  Detaching is hygiene, not the fix for
+          ;; the growth measured by ci/leak-attrib.el: markers were never what
+          ;; the heap was holding (`marker' never appeared in the per-kind
+          ;; split), the survivor is vector-slots, i.e. a global table.
+          (dolist (pair empty-heading-markers)
+            (let ((marker (car pair)))
+              (when (and (cdr pair) (marker-position marker))
+                (goto-char marker)
+                (outline-hide-subtree))
               (set-marker marker nil)))
           (setq buffer-read-only t)
           (goto-char (point-min))
