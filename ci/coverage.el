@@ -126,12 +126,49 @@ not spend its time on them."
                  (expand-file-name ".cache" root)
                  (expand-file-name ".git" root)))))
 
+(defun p/coverage-report-file (json-file)
+  "Return the path of the text report that accompanies JSON-FILE."
+  (expand-file-name "coverage-report.txt" (file-name-directory json-file)))
+
+(defun p/coverage-tests-file (json-file)
+  "Return the path of the test outcome that accompanies JSON-FILE."
+  (expand-file-name "coverage-tests.json" (file-name-directory json-file)))
+
+(defun p/coverage-write-tests (json-file run)
+  "Write the ERT outcome of RUN beside JSON-FILE.
+The totals in `coverage.json' say how much code the suite reaches; they say
+nothing about which test failed or why, and standard output is not an artifact.
+Both the failures and the errors that escaped ERT are recorded here so a
+report read later can name the tests instead of only counting them."
+  (let ((file (p/coverage-tests-file json-file))
+        (failed (nth 2 run))
+        (aborts (nth 3 run)))
+    (make-directory (file-name-directory file) t)
+    (with-temp-file file
+      (insert
+       (json-encode
+        (list (cons 'total (nth 0 run))
+              (cons 'unexpected (nth 1 run))
+              (cons 'failed
+                    (mapcar (lambda (entry)
+                              (list (cons 'test (symbol-name (car entry)))
+                                    (cons 'reason (or (cdr entry) ""))))
+                            failed))
+              (cons 'aborted
+                    (mapcar (lambda (entry)
+                              (list (cons 'test (symbol-name (car entry)))
+                                    (cons 'reason (or (cdr entry) ""))))
+                            aborts))))
+       "\n"))))
+
 (defun p/coverage-collect (root json-file)
   "Scan ROOT, print the per-file table, and write JSON-FILE.
 The table comes from testcover-audit's own batch report so the artifact and
 the interactive command show the same numbers.  The function-level breakdown
 is suppressed: the file table is what a CI log can hold, and the JSON carries
-the totals."
+the totals.  The table itself is also written beside the JSON, because the
+per-file numbers existed only on standard output and a log that scrolls away
+is not a artifact."
   (let ((default-directory root)
         (inhibit-message t)
         (testcover-audit-test-file-regexp
@@ -140,10 +177,14 @@ the totals."
         (testcover-audit-low-coverage-threshold 0))
     (testcover-audit-scan-directory root)
     (testcover-audit-batch-report)
-    (when-let* ((buffer (get-buffer "*Testcover Batch Report*")))
-      (princ (with-current-buffer buffer
-               (buffer-substring-no-properties (point-min) (point-max)))))
     (make-directory (file-name-directory json-file) t)
+    (when-let* ((buffer (get-buffer "*Testcover Batch Report*"))
+                (text (with-current-buffer buffer
+                        (buffer-substring-no-properties (point-min)
+                                                        (point-max)))))
+      (princ text)
+      (with-temp-file (p/coverage-report-file json-file)
+        (insert text)))
     (testcover-audit-export-json json-file)))
 
 (defun p/coverage-print-totals (json-file)
@@ -202,6 +243,7 @@ set is not a number anybody should read."
               (princ (format "coverage: aborted %s: %s\n"
                              (car entry)
                              (car (split-string (cdr entry) "\n")))))
+            (p/coverage-write-tests json-file run)
             (p/coverage-collect root json-file)
             (p/coverage-print-totals json-file)))))))
 
