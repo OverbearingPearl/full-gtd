@@ -246,6 +246,149 @@ of property names to values."
   (:then (member "Cannot refresh this view" ert-gwt--when-value))
   (:then (equal (length ert-gwt--when-value) 1)))
 
+;;;; The context column
+
+(ert-gwt-deftest
+  ;; A context is the tag on the heading; an action without one has no
+  ;; context to show, and the table leaves the cell empty.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (initialized (full-gtd-init-initialize))
+           (action (support-tests--write-files
+                    dir
+                    '(("action.org"
+                       . "* TODO Call the plumber :@phone:\n:PROPERTIES:\n:ID: c1\n:END:\n\n* TODO Loose work\n:PROPERTIES:\n:ID: c2\n:END:\n"))))))
+  (:when (list (full-gtd-review--get-context-by-id "c1" "action.org")
+               (full-gtd-review--get-context-by-id "c2" "action.org")))
+  (:then (equal ert-gwt--when-value '("@phone" nil)))
+  (:cleanup (support-tests--remove-dir dir)))
+
+;;;; Dates written with a clock time
+
+(ert-gwt-deftest
+  ;; A date the person typed with a time still reaches the column as a
+  ;; bare day, because the table has room for the day and nothing else.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (initialized (full-gtd-init-initialize))
+           (action (support-tests--write-files
+                    dir
+                    '(("action.org"
+                       . "* TODO Mark the draft\nSCHEDULED: <2026-03-02 Mon 09:30> DEADLINE: <2026-03-05 Thu 17:00>\n:PROPERTIES:\n:ID: t1\n:END:\n"))))))
+  (:when (list (full-gtd-review--get-scheduled-by-id "t1" "action.org")
+               (full-gtd-review--get-deadline-by-id "t1" "action.org")))
+  (:then (equal ert-gwt--when-value '("2026-03-02" "2026-03-05")))
+  (:cleanup (support-tests--remove-dir dir)))
+
+;;;; Activation attributes, collected
+
+(ert-gwt-deftest
+  ;; Activating a someday item asks for each attribute in turn, and each
+  ;; answer comes back as a string, with an empty answer meaning remove.
+  (:given ((answers (list "office" "Mary" "Website"))
+           ((symbol-function 'full-gtd-core-read-property-with-completion)
+            (lambda (&rest _) (pop answers)))
+           ((symbol-function 'full-gtd-core-read-date)
+            (lambda (&rest _) nil))))
+  (:when (full-gtd-review--collect-activation-attributes nil))
+  (:then (equal (alist-get 'context ert-gwt--when-value) "office"))
+  (:then (equal (alist-get 'delegate ert-gwt--when-value) "Mary"))
+  (:then (equal (alist-get 'project ert-gwt--when-value) "Website"))
+  (:then (equal (alist-get 'schedule ert-gwt--when-value) ""))
+  (:then (equal (alist-get 'deadline ert-gwt--when-value) "")))
+
+(ert-gwt-deftest
+  ;; The item's existing values are offered as the default, so a person
+  ;; who presses return keeps what is already there.
+  (:given ((defaults (list (cons 'context "phone")
+                           (cons 'delegate "Sam")
+                           (cons 'project "Website")))
+           (asked nil)
+           ((symbol-function 'full-gtd-core-read-property-with-completion)
+            (lambda (_prompt _type default)
+              (push default asked)
+              default))
+           ((symbol-function 'full-gtd-core-read-date)
+            (lambda (&rest _) nil))))
+  (:when (progn (full-gtd-review--collect-activation-attributes defaults)
+                (nreverse asked)))
+  (:then (equal ert-gwt--when-value '("phone" "Sam" "Website"))))
+
+(ert-gwt-deftest
+  ;; An empty project answer is recorded as the empty string rather than
+  ;; nil, so applying it later removes the property instead of guessing.
+  (:given ((answers (list "" "" ""))
+           ((symbol-function 'full-gtd-core-read-property-with-completion)
+            (lambda (&rest _) (pop answers)))
+           ((symbol-function 'full-gtd-core-read-date)
+            (lambda (&rest _) nil))))
+  (:when (full-gtd-review--collect-activation-attributes nil))
+  (:then (equal (alist-get 'context ert-gwt--when-value) ""))
+  (:then (equal (alist-get 'project ert-gwt--when-value) "")))
+
+;;;; Applying the confirmed attributes
+
+(ert-gwt-deftest
+  ;; Confirmed answers land on the entry: the context becomes a tag, the
+  ;; person and the project become properties, the dates become planning
+  ;; info, and the entry stops being a someday item.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (initialized (full-gtd-init-initialize))
+           (action (review-tests--file
+                    dir
+                    (review-tests--entry "Call the plumber" "SOMEDAY" nil)))))
+  (:when (progn
+           (full-gtd-core-with-entry-at-id "call-the-plumber" action
+             (full-gtd-review--apply-activation-attributes
+              '((context . "office")
+                (schedule . "2026-03-02")
+                (deadline . "2026-03-05")
+                (delegate . "Mary")
+                (project . "Website"))))
+           (list (full-gtd-review--get-context-by-id "call-the-plumber" "action.org")
+                 (full-gtd-review--get-property-by-id
+                  "call-the-plumber" "action.org" "DELEGATED")
+                 (full-gtd-review--get-property-by-id
+                  "call-the-plumber" "action.org" "PROJECT")
+                 (full-gtd-review--get-scheduled-by-id "call-the-plumber" "action.org")
+                 (full-gtd-review--get-deadline-by-id "call-the-plumber" "action.org"))))
+  (:then (equal ert-gwt--when-value
+                '("office" "Mary" "Website" "2026-03-02" "2026-03-05")))
+  (:cleanup (support-tests--remove-dir dir)))
+
+(ert-gwt-deftest
+  ;; Empty answers remove rather than write blanks: the tag goes, DELEGATED
+  ;; and PROJECT are deleted, the planning line is cleared, and the entry is
+  ;; still the work it now is.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (initialized (full-gtd-init-initialize))
+           (action (review-tests--file
+                    dir
+                    (review-tests--entry "Call the plumber" "SOMEDAY"
+                                         (list (cons "DELEGATED" "Mary")
+                                               (cons "PROJECT" "Website")))))))
+  (:when (progn
+           (full-gtd-core-with-entry-at-id "call-the-plumber" action
+             (full-gtd-review--apply-activation-attributes
+              '((context . "")
+                (schedule . "")
+                (deadline . "")
+                (delegate . "")
+                (project . ""))))
+           (list (full-gtd-review--get-context-by-id "call-the-plumber" "action.org")
+                 (full-gtd-review--get-property-by-id
+                  "call-the-plumber" "action.org" "DELEGATED")
+                 (full-gtd-review--get-property-by-id
+                  "call-the-plumber" "action.org" "PROJECT")
+                 (full-gtd-review--get-scheduled-by-id "call-the-plumber" "action.org")
+                 (full-gtd-review--get-deadline-by-id "call-the-plumber" "action.org")
+                 (full-gtd-core-with-entry-at-id "call-the-plumber" action
+                   (org-get-todo-state)))))
+  (:then (equal ert-gwt--when-value '(nil nil nil nil nil "TODO")))
+  (:cleanup (support-tests--remove-dir dir)))
+
 (provide 'review-tests)
 
 ;;; review-tests.el ends here

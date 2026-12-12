@@ -23,3 +23,6 @@ dist/
 # text-hygiene reads every untracked file git does not ignore, the lint log
 # included.  The ci template ignores this directory for the same reason.
 build/
+
+# Local tool state
+.pi/

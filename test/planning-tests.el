@@ -298,6 +298,165 @@ The padding `org-set-property' writes between the two is allowed for."
   (:cleanup (support-tests--cleanup-buffers (list summary))
             (support-tests--remove-dir dir)))
 
+;;;; Choosing a name for the project
+
+(ert-gwt-deftest
+  ;; A name that is already on an action is refused and asked again, and
+  ;; the accepted answer is kept without the spaces around it.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (answers (list "Website Redesign" "  Marketing  "))
+           ((symbol-function 'read-string) (lambda (&rest _) (pop answers)))
+           ((symbol-function 'sit-for) (lambda (&rest _) nil)))
+    (full-gtd-init-initialize)
+    (support-tests--write-files
+     dir
+     (list (cons "action.org"
+                 (planning-tests--action-file
+                  "Draft the copy" '("ID" "s1") '("PROJECT" "Website Redesign"))))))
+  (:when (full-gtd-planning--select-project))
+  (:then (string= ert-gwt--when-value "Marketing"))
+  (:then (null answers))
+  (:cleanup (support-tests--remove-dir dir)))
+
+(ert-gwt-deftest
+  ;; Planning is for one project at a time, so a semicolon list is refused
+  ;; and the next plain name is taken instead.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (answers (list "Website; Marketing" "Solo"))
+           ((symbol-function 'read-string) (lambda (&rest _) (pop answers)))
+           ((symbol-function 'sit-for) (lambda (&rest _) nil)))
+    (full-gtd-init-initialize))
+  (:when (full-gtd-planning--select-project))
+  (:then (string= ert-gwt--when-value "Solo"))
+  (:cleanup (support-tests--remove-dir dir)))
+
+;;;; The one action planning will not go without
+
+(ert-gwt-deftest
+  ;; A blank answer is asked again, and the action is stored trimmed so the
+  ;; headline does not begin with the spaces somebody typed by accident.
+  (:given ((answers (list "" "   Ship it  "))
+           ((symbol-function 'read-string) (lambda (&rest _) (pop answers))))
+    nil)
+  (:when (full-gtd-planning--read-forced-action "Required next action: "))
+  (:then (string= ert-gwt--when-value "Ship it"))
+  (:then (null answers)))
+
+;;;; Collecting the whole conversation at once
+
+(ert-gwt-deftest
+  ;; The answers come back as the five horizons plus the default context,
+  ;; in the order the questions are asked.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (answers (list "Website Redesign" "Tell the story" ""
+                          "Be the reference" "Launch in March" "" ""))
+           ((symbol-function 'read-string) (lambda (&rest _) (pop answers)))
+           ((symbol-function 'full-gtd-core-read-property-with-completion)
+            (lambda (&rest _) (pop answers)))
+           ((symbol-function 'sit-for) (lambda (&rest _) nil)))
+    (full-gtd-init-initialize))
+  (:when (full-gtd-planning--collect-inputs))
+  (:then (equal (plist-get ert-gwt--when-value :proj-name) "Website Redesign"))
+  (:then (equal (plist-get ert-gwt--when-value :horizons)
+                '(("L6_PURPOSE" . "Tell the story")
+                  ("L6_PRINCIPLE" . "")
+                  ("L5_VISION" . "Be the reference")
+                  ("L4_GOAL" . "Launch in March")
+                  ("L3_AREA" . ""))))
+  ;; No default context is the empty string, not nil.
+  (:then (equal (plist-get ert-gwt--when-value :default-context) ""))
+  (:then (null answers))
+  (:cleanup (support-tests--remove-dir dir)))
+
+;;;; The brainstorm buffer
+
+(ert-gwt-deftest
+  ;; What is typed into the brainstorm buffer becomes this project's ideas
+  ;; in the inbox, and the blank line between them is not an idea.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (brainstorm "*Full-GTD Brainstorm*")
+           ((symbol-function 'pop-to-buffer) (lambda (buffer &rest _) buffer))
+           ((symbol-function 'recursive-edit)
+            (lambda ()
+              (with-current-buffer brainstorm
+                (erase-buffer)
+                (insert "Redesign the homepage\n\nWrite the copy\n")))))
+    (full-gtd-init-initialize))
+  (:when (full-gtd-planning--ask-brainstorm "Website Redesign"))
+  (:then (equal (full-gtd-planning--collect-brainstorm-items "Website Redesign")
+                '("Redesign the homepage" "Write the copy")))
+  ;; The ideas belong to this project and are marked as ideas, so the
+  ;; organise phase can find them again.
+  (:then (full-gtd-planning--has-brainstorm-items-p "Website Redesign"))
+  (:then (null (full-gtd-planning--has-brainstorm-items-p "Marketing")))
+  (:cleanup (support-tests--cleanup-buffers (list brainstorm))
+            (support-tests--remove-dir dir)))
+
+;;;; Organising the ideas into next actions
+
+(ert-gwt-deftest
+  ;; Only this project's actions are counted, so work belonging to another
+  ;; project does not inflate the tally.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (asked '())
+           ((symbol-function 'full-gtd-inbox--process)
+            (lambda (_staged context project)
+              (setq asked (list context project))
+              (full-gtd-planning--create-action
+               "Draft the copy" "Website Redesign" "" nil)
+              (full-gtd-planning--create-action "Buy a car" "Car" "" nil))))
+    (full-gtd-init-initialize))
+  (:when (full-gtd-planning--organize-brainstorm-items "Website Redesign" "@office"))
+  (:then (equal ert-gwt--when-value 1))
+  ;; The context is handed to the inbox rather than applied here.
+  (:then (equal asked '("@office" "Website Redesign")))
+  (:cleanup (support-tests--remove-dir dir)))
+
+;;;; Reference and Someday items in the summary
+
+(ert-gwt-deftest
+  ;; Items on the other two files are listed under their own headings, a
+  ;; horizon holding several values is shown split, and a project with no
+  ;; actions says so instead of showing an empty section.
+  (:given ((dir (support-tests--temp-dir))
+           (full-gtd-init-base-directory dir)
+           (summary "*Full-GTD Planning Summary*")
+           (horizons '(("L6_PURPOSE" . "Tell the story; Be kind")
+                       ("L6_PRINCIPLE" . "")
+                       ("L5_VISION" . "")
+                       ("L4_GOAL" . "")
+                       ("L3_AREA" . ""))))
+    (full-gtd-init-initialize)
+    (support-tests--write-files
+     dir
+     (list
+      (cons "reference.org"
+            (planning-tests--action-file
+             "Brand guide" '("ID" "r1") '("PROJECT" "Website Redesign")))
+      (cons "someday.org"
+            (planning-tests--action-file
+             "Learn calligraphy" '("ID" "y1") '("PROJECT" "Website Redesign"))))))
+  (:when (full-gtd-planning--show-project-summary "Website Redesign" horizons))
+  (:then (with-current-buffer summary
+           (string-match-p "Reference Items" (buffer-string))))
+  (:then (with-current-buffer summary
+           (string-match-p "Brand guide" (buffer-string))))
+  (:then (with-current-buffer summary
+           (string-match-p "Someday/Maybe" (buffer-string))))
+  (:then (with-current-buffer summary
+           (string-match-p "Learn calligraphy" (buffer-string))))
+  (:then (with-current-buffer summary
+           (string-match-p "Tell the story, Be kind" (buffer-string))))
+  (:then (with-current-buffer summary
+           (string-match-p "(No next actions defined)" (buffer-string))))
+  (:cleanup (support-tests--cleanup-buffers (list summary))
+            (support-tests--remove-dir dir)))
+
 (provide 'planning-tests)
 
 ;;; planning-tests.el ends here
