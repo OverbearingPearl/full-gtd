@@ -42,11 +42,11 @@ kept even under `--force`, because it usually lists paths ci knows nothing
 about; the template's `.cache/` and `build/` entries have to be added by hand
 to an older file.
 
-`.pi/ai-git-commit.json` carries the prose half of the message rules -- why the
-change was made, what was considered -- which the hook cannot check. It is
-written at the repository root because that is where the program drafting the
-message looks for it; the copy the subtree brings along in `ci/.pi/` is the
-suite's own and reaches nobody.
+The prose half of the message rules is `ci/commit-message-prompt.md`, kept
+verbatim in Linus Torvalds' uEmacs style and pulled with the suite. The
+mechanical half is `ci/check-commit-message.sh`. The prompt is a little
+stricter than the hook -- 72-column body wrap against the hook's 80, and rules
+a script cannot judge -- so a message drafted from it passes the checker.
 
 `ci/bootstrap.sh --help` is the whole usage, and it ends with the things
 the project owns from then on.
@@ -82,7 +82,7 @@ project that has never customised those files.
 | a definition count for `make size` | `config/size.el` | no |
 | vendored packages | `vendor/` | no, the project's own |
 | workflows, actions, `Makefile`, `.gitignore`, hook config | `.github/`, root files | no, written once |
-| the prose half of the message rules | `.pi/ai-git-commit.json` | no, written once |
+| the commit-message prompt | `ci/commit-message-prompt.md` | yes |
 
 Editing anything under `ci/` conflicts with the next pull. Everything else is
 yours.
