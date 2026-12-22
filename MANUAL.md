@@ -615,17 +615,14 @@ The message hook enforces a fixed shape, because the alternative was worse:
 once the hook reads its rules from configuration, changing one line means
 tracing a plist through an export script into shell. The shape is the one
 `ci/check-commit-message.sh` writes down -- capital subject, no type prefix,
-80/72 columns -- and the prose rules live beside it in the project's own
-`.pi/ai-git-commit.json`, which no script reads.
+80/72 columns. The prose prompt sits beside it in `ci/commit-message-prompt.md`,
+kept verbatim in Linus Torvalds' uEmacs style and pulled with the suite.
 
-That file is prose for whoever drafts the message: what was wrong, what was
-considered, why this shape. Bootstrap copies it from
-`ci/templates/ai-git-commit.json` and keeps it afterwards, on the same terms
-as the hook config. It has to sit at the repository root, because the program
-drafting the message reads it there and knows nothing about `ci/`; the copy
-the subtree brings along as `ci/.pi/ai-git-commit.json` is the suite's own
-config and nobody reads it. The suite's copy is a symlink to the template, so
-the wording here and the wording it hands out cannot drift.
+The prompt is deliberately a little stricter than the hook. It asks for a
+72-column body wrap where the hook fails past 80, and for rules a script
+cannot judge -- one logical change per commit, no prefix of any kind, no
+marketing words. The hook only refuses what it can see for certain, so a
+message drafted from the prompt passes without arguing with the checker.
 
 So a project whose messages follow different rules does one of two things,
 both of which the ownership rule above makes safe. It defines its own hooks,
@@ -664,10 +661,9 @@ all. It goes in `config/targets.mk`, which the template includes: a target
 declared there, and the line `lint: <target>`, wire it into `make lint`
 without editing the shared file. `help-extra` is the same for the help text.
 
-The rest is replaceable on purpose: `.pre-commit-config.yaml`, `.github/` and
-`.pi/ai-git-commit.json` are copies of ci's templates, and a project that
-edited them has decided to own that copy -- the `kept` message names the file
-and how far it differs.
+The rest is replaceable on purpose: `.pre-commit-config.yaml` and `.github/`
+are copies of ci's templates, and a project that edited them has decided to
+own that copy -- the `kept` message names the file and how far it differs.
 
 `--force` refuses to replace a file that has uncommitted changes, and says
 which command keeps a copy. Replacing it would leave the diff against `HEAD`
