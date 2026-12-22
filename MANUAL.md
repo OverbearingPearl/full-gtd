@@ -605,8 +605,7 @@ Both stages have to be installed, or the second one silently never runs:
 make hooks          # installs all three
 ```
 
-or, by hand: `pre-commit install`, then `--hook-type commit-msg` and
-`--hook-type pre-push`.
+or, by hand: `ci/install-hooks.sh`.
 
 `pre-commit run --all-files` runs the commit stage only; add
 `--hook-stage pre-push` to exercise the other one without pushing.
@@ -634,13 +633,14 @@ Who owns the hooks decides what bootstrap does, and it asks two questions:
 
 | the project already has | bootstrap does |
 |---|---|
-| `pre-commit` not on PATH | writes the config, installs nothing, says which command to run |
+| `pre-commit` not on PATH | writes the config and the three hook launchers; they check for `pre-commit` on each run |
 | `.pre-commit-config.yaml` | keeps it, installs nothing, points at `make hooks` |
 | hooks in `.git/hooks` but no config | keeps them, writes no config, installs nothing |
-| neither | writes the config, installs all three hooks with `make hooks` |
+| neither | writes the config and installs all three hooks with `make hooks` |
 
-`--force` answers "take ci's hooks" for the two middle rows. It does not make
-`pre-commit` appear; without the tool the config is a file that nothing runs.
+`--force` answers "take ci's hooks" for the two middle rows. The hook launchers
+look for `pre-commit` on every commit, so installing it later makes them work
+without running bootstrap again.
 
 ## What --force will not replace
 

@@ -39,8 +39,9 @@ What it writes, and what to do with each:
 
 Hooks are installed only when this run wrote the hook config: a project that
 already has `.pre-commit-config.yaml`, or hooks in .git/hooks, keeps them, and
-the script says so instead of replacing them. It never installs pre-commit
-itself.
+the script says so instead of replacing them. The hook scripts check for
+pre-commit on every commit, so installing it later makes them work without
+running bootstrap again.
 
 After it runs: edit config/ci.el, then `make lint`.
 USAGE
@@ -265,15 +266,12 @@ else
 fi
 
 if [ "$install_hooks" = 1 ]; then
-  if command -v pre-commit >/dev/null 2>&1; then
-    echo
-    echo "installing the hooks:"
-    make --no-print-directory hooks
-  else
-    echo
-    echo "pre-commit is not installed, so the hooks are not installed either."
-    echo "  bootstrap does not install pre-commit; install it yourself,"
-    echo "  then run: make hooks"
+  echo
+  echo "installing the hooks:"
+  "$here/install-hooks.sh"
+  if ! command -v pre-commit >/dev/null 2>&1; then
+    echo "  pre-commit is not on PATH yet; the hooks check for it on every commit,"
+    echo "  so installing it later is enough"
   fi
 fi
 

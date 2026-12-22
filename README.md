@@ -26,8 +26,8 @@ package is clean or which message is the first to fix. Hooks are a question of
 ownership rather than of what is installed: a project that already has
 `.pre-commit-config.yaml` or hooks in `.git/hooks` keeps them and bootstrap only
 says so; `--force` takes them over. The three hooks it writes are the message
-check, lint and tests. `pre-commit` itself is never installed -- without it the
-hooks are written but not installed, and the script says which command to run.
+check, lint and tests. Each hook checks for `pre-commit` on every run, so
+installing it later is enough; before then the hooks do nothing.
 The line is two commands joined, not a downloader: nothing is fetched but the
 subtree.
 
